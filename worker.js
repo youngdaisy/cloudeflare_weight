@@ -1,7 +1,7 @@
 export default {
   async fetch(request, env) {
     // 1. 본인의 GitHub Pages 도메인만 허용 (끝에 슬래시 / 없이 입력)
-    const ALLOWED_ORIGIN = "https://youngdaisy.github.io";
+    const ALLOWED_ORIGIN = "https://weight-tracker.youngdaisy.workers.dev";
     const origin = request.headers.get("Origin") || "";
 
     const corsHeaders = {
