@@ -1,17 +1,29 @@
 export default {
   async fetch(request, env) {
-    const allowedOrigin = "https://weight-tracker.youngdaisy.workers.dev";
+    // 1. 본인의 GitHub Pages 도메인만 허용 (끝에 슬래시 / 없이 입력)
+    const ALLOWED_ORIGIN = "https://youngdaisy.github.io";
     const origin = request.headers.get("Origin") || "";
-    const corsOrigin = origin === allowedOrigin ? allowedOrigin : allowedOrigin;
 
     const corsHeaders = {
-      "Access-Control-Allow-Origin": corsOrigin,
+      "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
 
+    // 브라우저 사전 요청(Preflight) 처리
     if (request.method === "OPTIONS") {
+      if (origin !== ALLOWED_ORIGIN) {
+        return new Response("Forbidden", { status: 403 });
+      }
       return new Response(null, { headers: corsHeaders });
+    }
+
+    // 2. 허용된 도메인 외 외부 호출 원천 차단
+    if (origin !== ALLOWED_ORIGIN) {
+      return new Response(JSON.stringify({ error: "허용되지 않은 접근입니다." }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
     if (request.method !== "POST") {
@@ -19,9 +31,19 @@ export default {
     }
 
     try {
+      // 3. 비정상적인 대용량 요청 차단 (5.0MB = 5,242,880 바이트 제한)
+      const MAX_BYTES = 5_242_880;
+      const contentLength = Number(request.headers.get("Content-Length") || 0);
+      if (contentLength > MAX_BYTES) {
+        return new Response(JSON.stringify({ error: "이미지 용량이 5MB를 초과했습니다." }), {
+          status: 413,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
       const { imageBase64, mimeType } = await request.json();
-      if (!imageBase64) {
-        return new Response(JSON.stringify({ error: "이미지가 없습니다." }), {
+      if (!imageBase64 || imageBase64.length > MAX_BYTES) {
+        return new Response(JSON.stringify({ error: "유효하지 않거나 용량이 큰 이미지입니다." }), {
           status: 400,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
@@ -60,7 +82,7 @@ export default {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     } catch (err) {
-      return new Response(JSON.stringify({ error: err.message }), {
+      return new Response(JSON.stringify({ error: "처리 중 오류가 발생했습니다." }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
