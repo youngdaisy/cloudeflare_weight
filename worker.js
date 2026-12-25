@@ -1,6 +1,6 @@
 export default {
   async fetch(request, env) {
-    const allowedOrigin = "https://youngdaisy.github.io";
+    const allowedOrigin = "https://weight-tracker.youngdaisy.workers.dev";
     const origin = request.headers.get("Origin") || "";
     const corsOrigin = origin === allowedOrigin ? allowedOrigin : allowedOrigin;
 
