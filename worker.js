@@ -1,6 +1,6 @@
 export default {
   async fetch(request, env) {
-    // 1. 본인의 GitHub Pages 도메인만 허용 (끝에 슬래시 / 없이 입력)
+    // 1. 본인의 GitHub Pages / Workers 도메인만 허용 (끝에 슬래시 / 없이 입력)
     const ALLOWED_ORIGIN = "https://weight-tracker.youngdaisy.workers.dev";
     const origin = request.headers.get("Origin") || "";
 
@@ -35,13 +35,66 @@ export default {
       const MAX_BYTES = 5_242_880;
       const contentLength = Number(request.headers.get("Content-Length") || 0);
       if (contentLength > MAX_BYTES) {
-        return new Response(JSON.stringify({ error: "이미지 용량이 5MB를 초과했습니다." }), {
+        return new Response(JSON.stringify({ error: "요청 용량이 5MB를 초과했습니다." }), {
           status: 413,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
 
-      const { imageBase64, mimeType } = await request.json();
+      const body = await request.json();
+
+      // 4-A. Notion 피드백 저장 요청 처리
+      if (body.type === "feedback") {
+        const { category, message, contact, date } = body;
+        if (!message || !message.trim()) {
+          return new Response(JSON.stringify({ error: "내용이 비어 있습니다." }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        const notionRes = await fetch("https://api.notion.com/v1/pages", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${env.NOTION_API_KEY}`,
+            "Content-Type": "application/json",
+            "Notion-Version": "2022-06-28",
+          },
+          body: JSON.stringify({
+            parent: { database_id: env.NOTION_DB_ID },
+            properties: {
+              "내용": {
+                title: [{ text: { content: message.trim().slice(0, 2000) } }],
+              },
+              "유형": {
+                select: { name: category || "기능 제안" },
+              },
+              "연락처": {
+                rich_text: [{ text: { content: (contact || "").trim().slice(0, 200) } }],
+              },
+              "접수일": {
+                date: { start: date || new Date().toISOString().split("T")[0] },
+              },
+            },
+          }),
+        });
+
+        const notionData = await notionRes.json();
+        if (!notionRes.ok) {
+          return new Response(JSON.stringify({ error: notionData.message || "Notion 저장 오류가 발생했습니다." }), {
+            status: notionRes.status,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // 4-B. 기존 Gemini 체중계 사진 OCR 요청 처리
+      const { imageBase64, mimeType } = body;
       if (!imageBase64 || imageBase64.length > MAX_BYTES) {
         return new Response(JSON.stringify({ error: "유효하지 않거나 용량이 큰 이미지입니다." }), {
           status: 400,
